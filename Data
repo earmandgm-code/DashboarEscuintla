@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Escuintla</title>
+
+<!-- ✅ LIBRERÍAS CORRECTAS -->
+https://cdn.jsdelivr.net/npm/chart.js
+https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabelsscript>
+https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js
+
+<style>
+body{
+  font-family:Arial;
+  background:#eef2f7;
+  margin:0;
+  text-align:center;
+}
+
+button{padding:8px;margin:5px}
+
+.kpi{
+  background:white;
+  padding:15px;
+  margin:8px;
+  border-radius:10px;
+  width:150px;
+  display:inline-block;
+}
+
+.row{
+  display:flex;
+  justify-content:center;
+  gap:30px;
+  flex-wrap:wrap;
+  align-items:center;
+}
+
+/* ✅ PIE */
+#pieContainer{
+  width:240px;
+  height:240px;
+}
+
+/* ✅ BARRAS */
+#barChart{
+  width:95%;
+  height:330px;
+}
+
+/* ✅ TOP */
+#ranking{
+  background:white;
+  padding:10px;
+  border-radius:10px;
+  width:250px;
+  text-align:left;
+}
+
+.ranking-item{
+  padding:6px;
+  margin:4px 0;
+  background:#eee;
+  border-radius:6px;
+}
+
+/* ✅ ✅ LISTA CANALES PROFESIONAL */
+#canalLista{
+  background:white;
+  padding:10px;
+  border-radius:10px;
+  width:300px;
+  margin:auto;
+  max-height:200px;
+  overflow:auto;
+}
+
+.canal-item{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:4px 6px;
+  font-size:14px;
+}
+
+.canal-item:hover{
+  background:#f1f1f1;
+  border-radius:6px;
+}
+</style>
+</head>
+
+<body>
+
+<h2>Dashboard Escuintla</h2>
+
+<button onclick="fileInput.click()">📂 Excel</button>
+<button onclick="resetFiltros()">Reset</button>
+
+<input type="file" id="fileInput" hidden>
+
+<h3>Mes</h3>
+<div id="mesBtns"></div>
+
+<h3>Canal</h3>
+<div id="canalLista"></div>
+
+<div>
+<div class="kpi">Internet<br><span id="internet">0</span></div>
+<div class="kpi">TV<br><span id="tv">0</span></div>
+<div class="kpi">Línea<br><span id="linea">0</span></div>
+</div>
+
+<div class="row">
+
+<div id="pieContainer">
+<canvas id="pieChart"></canvas>
+</div>
+
+<div id="ranking">
+<h4>Top 5 Internet</h4>
+<div id="rankingList"></div>
+</div>
+
+</div>
+
+<canvas id="barChart"></canvas>
+
+<script>
+
+Chart.register(ChartDataLabels);
+
+let datos={Internet:[],TV:[],LINEA:[]};
+let mesesSel=[], canalesSel=[];
+let pieChart, barChart;
+
+// EXCEL
+fileInput.onchange=e=>{
+let reader=new FileReader();
+
+reader.onload=evt=>{
+let wb=XLSX.read(evt.target.result,{type:"array"});
+
+cargarHoja(wb,"Internet");
+cargarHoja(wb,"TV");
+cargarHoja(wb,"LINEA");
+
+crearFiltros();
+crearGraficas();
+actualizar();
+};
+
+reader.readAsArrayBuffer(e.target.files[0]);
+};
+
+// DATOS
+function cargarHoja(wb,nombre){
+
+let data=XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1});
+let fila=data.find(r=>r && r.some(x=>String(x).includes("/")));
+let meses=fila.slice(1);
+
+let start=data.indexOf(fila)+1;
+let arr=[];
+
+for(let i=start;i<data.length;i++){
+let canal=data[i][0];
+if(!canal || canal==="Total general") continue;
+
+let obj={canal};
+meses.forEach((m,j)=>obj[m]=Number(data[i][j+1])||0);
+
+arr.push(obj);
+}
+
+datos[nombre]=arr;
+}
+
+// FILTROS
+function crearFiltros(){
+
+let meses=Object.keys(datos.Internet[0]).filter(x=>x!="canal");
+
+mesBtns.innerHTML="";
+meses.forEach(m=>{
+let b=document.createElement("button");
+b.innerText=m;
+b.onclick=()=>toggleMes(m,b);
+mesBtns.appendChild(b);
+});
+
+let canales=[...new Set(datos.Internet.map(x=>x.canal))];
+
+canalLista.innerHTML="";
+
+canales.forEach(c=>{
+canalLista.innerHTML+=`
+<div class="canal-item">
+  <input type="checkbox" value="${c}" onchange="selectCanal(this)">
+  <span>${c}</span>
+</div>`;
+});
+}
+
+// EVENTOS
+function selectCanal(chk){
+if(chk.checked) canalesSel.push(chk.value);
+else canalesSel=canalesSel.filter(x=>x!==chk.value);
+actualizar();
+}
+
+function toggleMes(m,btn){
+if(mesesSel.includes(m)){
+mesesSel=mesesSel.filter(x=>x!==m);
+btn.style="";
+}else{
+mesesSel.push(m);
+btn.style="background:#007bff;color:white";
+}
+actualizar();
+}
+
+function resetFiltros(){
+mesesSel=[];
+canalesSel=[];
+document.querySelectorAll("#mesBtns button").forEach(b=>b.style="");
+document.querySelectorAll("#canalLista input").forEach(c=>c.checked=false);
+actualizar();
+}
+
+function filtrar(serv){
+return datos[serv].filter(x=>canalesSel.length==0 || canalesSel.includes(x.canal));
+}
+
+// GRAFICAS
+function crearGraficas(){
+
+pieChart=new Chart(document.getElementById("pieChart"),{
+type:"pie",
+data:{
+labels:["Internet","TV","Línea"],
+datasets:[{
+data:[0,0,0],
+backgroundColor:["#4da6ff","#66cc99","#ffcc66"]
+}]
+},
+options:{
+maintainAspectRatio:false,
+plugins:{
+datalabels:{
+font:{size:14,weight:"bold"},
+formatter:v=>v+"%"
+}
+}
+}
+});
+
+barChart=new Chart(document.getElementById("barChart"),{
+type:"bar",
+data:{labels:[],datasets:[]},
+options:{
+plugins:{
+datalabels:{
+color:"#000",
+backgroundColor:"#fff",
+padding:6,
+font:{size:16,weight:"bold"},
+anchor:"end",
+align:"end",
+formatter:v=>v
+}
+}
+}
+});
+}
+
+// ACTUALIZAR
+function actualizar(){
+
+let i=filtrar("Internet");
+let t=filtrar("TV");
+let l=filtrar("LINEA");
+
+function suma(d){
+let tot=0;
+d.forEach(r=>{
+Object.keys(r).forEach(k=>{
+if(k!="canal" && (mesesSel.length==0 || mesesSel.includes(k))){
+tot+=r[k];
+}
+});
+});
+return tot;
+}
+
+let TI=suma(i), TT=suma(t), TL=suma(l);
+
+internet.innerText=TI;
+tv.innerText=TT;
+linea.innerText=TL;
+
+// PIE
+let total=TI+TT+TL||1;
+
+pieChart.data.datasets[0].data=[
+Math.round(TI/total*100),
+Math.round(TT/total*100),
+Math.round(TL/total*100)
+];
+
+pieChart.update();
+
+// BARRAS
+let meses=mesesSel.length?mesesSel:Object.keys(i[0]).filter(x=>x!="canal");
+
+let sorted=[...i].map(x=>{
+let total=0;
+meses.forEach(m=>total+=x[m]||0);
+return{canal:x.canal,total};
+}).sort((a,b)=>b.total-a.total);
+
+let canales=sorted.map(x=>x.canal);
+
+barChart.data.labels=canales;
+barChart.data.datasets=[];
+
+meses.forEach(m=>{
+barChart.data.datasets.push({
+label:m,
+data:canales.map(c=>{
+let r=i.find(x=>x.canal===c);
+return r?(r[m]||0):0;
+}),
+barPercentage:0.5
+});
+});
+
+barChart.update();
+
+// TOP 5
+rankingList.innerHTML="";
+sorted.slice(0,5).forEach((x,i)=>{
+rankingList.innerHTML+=`<div class="ranking-item">${i+1}. ${x.canal} (${x.total})</div>`;
+});
+}
+
+</script>
+
+</body>
+</html>
